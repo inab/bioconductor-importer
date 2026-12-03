@@ -1,0 +1,9 @@
+# Allowlist: deny everything, then add back exactly what the image needs.
+# This keeps .env (database credentials) and cloned package dirs out of the image.
+# A new source module must be added here or the image fails on import.
+*
+
+!main.py
+!utils.py
+!bioconductor_repo.py
+!requirements.txt
