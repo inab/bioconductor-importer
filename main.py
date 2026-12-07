@@ -9,6 +9,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
+import warnings
+
+import rpy2.rinterface_lib.callbacks as r_callbacks
 from rpy2.robjects.packages import importr
 
 from bioconductor_repo import (
@@ -188,7 +191,9 @@ def get_meta(package_name: str):
     try:
         desc_obj = desc.desc(package_name)
         logging.debug("desc_obj type: %s", type(desc_obj))
-        string = desc_obj["print"]()
+        # print() writes the description to the R console; keep it out of the log
+        with r_callbacks.obj_in_module(r_callbacks, "consolewrite_print", lambda _: None):
+            string = desc_obj["print"]()
     except Exception as e:
         logging.warning(f"error - {package_name} - Could not get metadata - {e}")
         return None
@@ -203,9 +208,9 @@ def get_files(repo_url: str, package_name: str) -> Tuple[Optional[str], Optional
     package_dir = Path(package_name)
 
     try:
-        logger.info("Cloning repo for package %s", package_name)
+        logger.debug("Cloning repo for package %s", package_name)
         clone_repo_shallow(repo_url, package_name)
-        logger.info("Clone completed for package %s", package_name)
+        logger.debug("Clone completed for package %s", package_name)
 
         logger.info("Reading DESCRIPTION for package %s", package_name)
         meta = get_meta(str(package_dir))
@@ -224,7 +229,7 @@ def get_files(repo_url: str, package_name: str) -> Tuple[Optional[str], Optional
     finally:
         try:
             if package_dir.exists():
-                logger.info("Removing local directory for package %s", package_name)
+                logger.debug("Removing local directory for package %s", package_name)
                 remove_directory(str(package_dir))
         except Exception:
             logger.exception("Failed to remove local directory for package %s", package_name)
@@ -455,6 +460,10 @@ def main() -> None:
         format="%(asctime)s - %(levelname)s - %(message)s",
         stream=sys.stdout,
     )
+    # R prints harmless warnings for every package (desc's print() does not
+    # accept useS4, empty site-library); the description is read correctly.
+    logging.getLogger("rpy2.rinterface_lib.callbacks").setLevel(logging.ERROR)
+    warnings.filterwarnings("ignore", message=r'Invalid call to "show\(\)"')
 
     sys.exit(import_data())
 

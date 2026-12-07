@@ -132,9 +132,9 @@ def update_entry(entry: dict, collection: Collection):
         # Make sure to set upsert=True if you want to insert a new document when no document matches the filter
         result = collection.replace_one({"_id": entry['_id']}, update_document, upsert=True)
         if result.matched_count > 0:
-            logging.info(f"Document with _id {entry['_id']} updated successfully.")
+            logging.debug(f"Document with _id {entry['_id']} updated successfully.")
         else:
-            logging.info(f"No matching document found with _id {entry['_id']}. A new document has been inserted.")
+            logging.debug(f"No matching document found with _id {entry['_id']}. A new document has been inserted.")
     except Exception as e:
         logging.warning(f"Error updating document - {type(e).__name__} - {e}")
 
@@ -150,7 +150,7 @@ def inset_new_entry(entry: dict, collection: Collection):
     except Exception as e:
         logging.warning(f"error - {type(e).__name__} - {e}")
     else:
-        logging.info(f"inserted_to_db_ok - {entry['_id']}")
+        logging.debug(f"inserted_to_db_ok - {entry['_id']}")
     finally:
         return
 
@@ -170,9 +170,7 @@ def connect_db(collection_name: str):
     if collection_name == 'alambique':
         collection_name = os.getenv('ALAMBIQUE', default='alambique')
     
-    logging.info(f"Connecting to {collection_name} collection.")
-    logging.info(f"Connecting to {mongoHost}:{mongoPort} database. Dn is {mongoDb}.")
-    logging.info(f"Using {mongoUser} as user and {mongoPass} as pass.")
+    logging.info(f"Connecting to {collection_name} collection in {mongoHost}:{mongoPort}/{mongoDb}.")
 
     # Connect to MongoDB
     mongoClient = MongoClient(

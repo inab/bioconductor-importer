@@ -86,7 +86,7 @@ def clone_repo_shallow(repo_url: str, package_name: str, timeout: int = 180) -> 
     ]
 
     for cmd in commands:
-        logger.info("Running command for %s: %s", package_name, " ".join(cmd))
+        logger.debug("Running command for %s: %s", package_name, " ".join(cmd))
         result = subprocess.run(
             cmd,
             env=env,
@@ -124,7 +124,7 @@ def clone_repo(repo_url: str, package_name: str, timeout: int = 300) -> None:
     env["GIT_TERMINAL_PROMPT"] = "0"
 
     cmd = ["git", "clone", package_repo, str(clone_path)]
-    logger.info("Running command for %s: %s", package_name, " ".join(cmd))
+    logger.debug("Running command for %s: %s", package_name, " ".join(cmd))
 
     result = subprocess.run(
         cmd,
@@ -161,6 +161,6 @@ def remove_directory(directory_path: str) -> None:
     path = Path(directory_path)
     if path.exists():
         shutil.rmtree(path)
-        logger.info("Removed directory '%s'", directory_path)
+        logger.debug("Removed directory '%s'", directory_path)
     else:
         logger.debug("Directory '%s' does not exist", directory_path)

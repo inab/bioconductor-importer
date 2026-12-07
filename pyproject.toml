@@ -1,7 +1,7 @@
 [project]
 name = "bioconductor-importer"
 # Single source of truth for the version. Release/tag names must be "v<version>".
-version = "0.1.10"
+version = "0.1.11"
 description = "Imports Bioconductor package metadata into the Software Observatory MongoDB"
 readme = "README.md"
 license = { text = "MIT" }
