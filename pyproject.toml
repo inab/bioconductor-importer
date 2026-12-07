@@ -1,8 +1,12 @@
 [project]
 name = "bioconductor-importer"
 # Single source of truth for the version. Release/tag names must be "v<version>".
-version = "0.1.11"
+version = "0.1.12"
 description = "Imports Bioconductor package metadata into the Software Observatory MongoDB"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
+
+[project.optional-dependencies]
+# Tests need R with rpy2 (as in the image): python -m pytest
+test = ["pytest"]

@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 import warnings
 
 import rpy2.rinterface_lib.callbacks as r_callbacks
+import rpy2.robjects as robjects
 from rpy2.robjects.packages import importr
 
 from bioconductor_repo import (
@@ -150,27 +151,70 @@ def remove_ansi_color_codes(s: str) -> str:
     return ansi_escape.sub("", s)
 
 
-def clean_text(text: Optional[str]) -> Optional[str]:
-    if not text:
-        return text
+# R reads CITATION files itself: they are R code (citEntry/bibentry calls,
+# paste(), meta$Version...), which line-based parsing cannot handle.
+_READ_CITATIONS_R = """
+function(citation_path, description_path) {
+  meta <- tryCatch(as.list(read.dcf(description_path)[1, ]), error = function(e) list())
+  if (is.null(meta$Encoding)) meta$Encoding <- "UTF-8"
+  entries <- utils::readCitationFile(citation_path, meta = meta)
+  field <- function(b, name) {
+    v <- unclass(b)[[1]][[name]]
+    if (is.null(v) || length(v) == 0) NA_character_ else paste(as.character(v), collapse = " ")
+  }
+  lapply(seq_along(entries), function(i) {
+    b <- entries[i]
+    c(bibtype = tolower(attr(unclass(b)[[1]], "bibtype")),
+      title = field(b, "title"), journal = field(b, "journal"), doi = field(b, "doi"),
+      year = field(b, "year"), url = field(b, "url"), pmid = field(b, "pmid"),
+      pmcid = field(b, "pmcid"))
+  })
+}
+"""
+_read_citations_r = None
 
-    text = text.strip('"')
-    text = text.lstrip("{").rstrip("}")
-    text = text.strip(",")
-    text = text.strip('"')
-    text = re.sub(r"^\{\s*,?\s*\}$", "", text)
-    return text.strip()
+
+def citations_from_entries(entries: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    """
+    Keep the publications among a CITATION file's entries: articles, and any
+    other entry with a DOI (reference manuals are not publications).
+    """
+    publications = []
+    for entry in entries:
+        entry = {k: " ".join(v.split()) for k, v in entry.items() if v and v != "NA"}
+        if entry.pop("bibtype", "") != "article" and not entry.get("doi"):
+            continue
+        year = re.search(r"\b(19|20)\d{2}\b", entry.get("year", ""))
+        if year:
+            entry["year"] = year.group(0)
+        else:
+            entry.pop("year", None)
+        if entry:
+            publications.append(entry)
+    return publications
 
 
-# -----------------------------
-# File access helpers
-# -----------------------------
-
-def get_citation_path(package_dir: str) -> Optional[List[str]]:
+def get_citations(package_dir: str) -> Optional[List[Dict[str, str]]]:
+    """Publications in the package's inst/CITATION, or None if it has none."""
+    global _read_citations_r
     path = Path(package_dir) / "inst" / "CITATION"
-    if path.exists():
-        return path.read_text(encoding="utf-8").splitlines()
-    return None
+    if not path.exists():
+        return None
+    if _read_citations_r is None:
+        _read_citations_r = robjects.r(_READ_CITATIONS_R)
+    try:
+        raw = _read_citations_r(str(path), str(Path(package_dir) / "DESCRIPTION"))
+    except Exception as e:
+        logger.warning(
+            "Could not read CITATION of %s: %s", Path(package_dir).name,
+            str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__,
+        )
+        return []
+    entries = [
+        {k: (None if v is robjects.NA_Character else str(v)) for k, v in zip(e.names, e)}
+        for e in raw
+    ]
+    return citations_from_entries(entries)
 
 
 def init_r_dependencies() -> None:
@@ -201,7 +245,7 @@ def get_meta(package_name: str):
         return str(string)
 
 
-def get_files(repo_url: str, package_name: str) -> Tuple[Optional[str], Optional[List[str]]]:
+def get_files(repo_url: str, package_name: str) -> Tuple[Optional[str], Optional[List[Dict]]]:
     """
     Clone a package shallowly, read DESCRIPTION and CITATION, and always clean up.
     """
@@ -212,15 +256,9 @@ def get_files(repo_url: str, package_name: str) -> Tuple[Optional[str], Optional
         clone_repo_shallow(repo_url, package_name)
         logger.debug("Clone completed for package %s", package_name)
 
-        logger.info("Reading DESCRIPTION for package %s", package_name)
         meta = get_meta(str(package_dir))
-        logger.info("Finished DESCRIPTION for package %s", package_name)
-
-        logger.info("Reading CITATION for package %s", package_name)
-        citation_lines = get_citation_path(str(package_dir))
-        logger.info("Finished CITATION for package %s", package_name)
-
-        return meta, citation_lines
+        publications = get_citations(str(package_dir))
+        return meta, publications
 
     except Exception:
         logger.exception("Could not get files for package %s", package_name)
@@ -255,55 +293,6 @@ def build_dictionary(metadata: str) -> Dict:
             parsed_data[current_key] += " " + line.strip()
 
     return parsed_data
-
-
-def parse_citation_file(citation_lines: List[str]) -> List[Dict]:
-    try:
-        article = False
-        publications = []
-        new_pub = {}
-        last_key = None
-
-        for line in citation_lines:
-            if "entry" in line:
-                if new_pub:
-                    publications.append(new_pub)
-                    new_pub = {}
-                    last_key = None
-
-                article = 'entry="article"' in line
-                continue
-
-            if not article:
-                continue
-
-            if "=" in line:
-                if "title" in line:
-                    new_pub["title"] = clean_text(line.split("title = ", 1)[1].strip())
-                    last_key = "title"
-                elif "journal" in line:
-                    new_pub["journal"] = clean_text(line.split("journal = ", 1)[1].strip())
-                    last_key = "journal"
-                elif "doi" in line:
-                    new_pub["doi"] = clean_text(line.split("doi = ", 1)[1].strip())
-                    last_key = "doi"
-                elif "year" in line:
-                    new_pub["year"] = clean_text(line.split("year = ", 1)[1].strip())
-                    last_key = "year"
-                elif "url" in line:
-                    new_pub["url"] = clean_text(line.split("url = ", 1)[1].strip())
-                    last_key = "url"
-            elif last_key:
-                new_pub[last_key] += clean_text(line.strip()) or ""
-
-        if new_pub:
-            publications.append(new_pub)
-
-        return publications
-
-    except Exception as e:
-        logger.error("Error parsing CITATION content: %s", e)
-        return []
 
 
 def parse_description(metadata: str) -> Dict:
@@ -341,12 +330,11 @@ def parse_description(metadata: str) -> Dict:
     return metadata_dict
 
 
-def parse_metadata(raw_metadata: str, citation_lines: Optional[List[str]]) -> Dict:
+def parse_metadata(raw_metadata: str, publications: Optional[List[Dict]]) -> Dict:
     parsed_metadata = parse_description(raw_metadata)
 
-    if citation_lines:
-        parsed_metadata["publication"] = parse_citation_file(citation_lines)
-        logger.info("Parsed %d publications", len(parsed_metadata["publication"]))
+    if publications:
+        parsed_metadata["publication"] = publications
 
     return parsed_metadata
 
@@ -384,14 +372,14 @@ def import_data() -> int:
             logger.info("Processing package %d/%d: %s", i, len(package_names), package_name)
 
             try:
-                description, citation_lines = get_files(repo_url, package_name)
+                description, publications = get_files(repo_url, package_name)
 
                 if not description:
                     logger.warning("Skipping %s: empty description", package_name)
                     skipped_count += 1
                     continue
 
-                parsed_metadata = parse_metadata(description, citation_lines)
+                parsed_metadata = parse_metadata(description, publications)
 
                 if not parsed_metadata:
                     logger.warning("Skipping %s: metadata could not be parsed", package_name)

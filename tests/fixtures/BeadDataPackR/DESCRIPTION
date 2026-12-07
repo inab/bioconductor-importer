@@ -1,0 +1,14 @@
+Package: BeadDataPackR
+Type: Package
+Title: Compression of Illumina BeadArray data
+Version: 1.67.0
+Date: 2018-02-09
+Author: Mike Smith, Andy Lynch
+Maintainer: Mike Smith <grimbough@gmail.com>
+Description: Provides functionality for the compression and decompression of raw bead-level data from the Illumina BeadArray platform.
+License: GPL-2
+LazyLoad: yes
+biocViews: Microarray
+VignetteBuilder: knitr
+Suggests: BiocStyle, knitr
+Imports: stats, utils
